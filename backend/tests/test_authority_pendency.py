@@ -58,3 +58,21 @@ class TestAuthorityPendency(unittest.IsolatedAsyncioTestCase):
             mock_dao.jen_latest_applications = AsyncMock(return_value=[])
             resp_jen = await service.get_dashboard(UserRole.JEN, user_id=3)
             self.assertIsNone(resp_jen.authority_pendency)
+
+            # 4. Collector & Superadmin forward jurisdiction_zone filter
+            from backend.meta import JurisdictionZone
+            mock_app_dao.get_batch_authority_pending_stats.reset_mock()
+            mock_app_dao.get_batch_authority_pending_stats.return_value = fake_stats_all
+            await service.get_dashboard(
+                UserRole.COLLECTOR,
+                user_id=4,
+                jurisdiction_zone=JurisdictionZone.UIT,
+            )
+            self.assertEqual(
+                mock_app_dao.get_batch_authority_pending_stats.call_args.kwargs["jurisdiction_zone"],
+                JurisdictionZone.UIT,
+            )
+            self.assertEqual(
+                mock_dao.superadmin_kpis.call_args.kwargs["jurisdiction_zone"],
+                JurisdictionZone.UIT,
+            )

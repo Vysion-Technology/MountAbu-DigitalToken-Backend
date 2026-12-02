@@ -84,6 +84,68 @@ class TestSuperadminClearMobile(unittest.IsolatedAsyncioTestCase):
         self.assertIn("deleted successfully", res.message)
         mock_purge.assert_awaited_once_with(self.mock_db, "9876543210")
 
+    @patch("backend.controllers.superadmin.user_dao.get_otp_record")
+    @patch("backend.controllers.superadmin.user_service.purge_and_delete_user")
+    async def test_verify_and_delete_user_fk_error_returns_400(self, mock_purge, mock_get_otp):
+        from fastapi import HTTPException
+
+        mock_otp = MagicMock()
+        mock_otp.otp = "123456"
+        mock_otp.valid_till = datetime.now() + timedelta(minutes=5)
+        mock_get_otp.return_value = mock_otp
+        mock_purge.side_effect = Exception("violates foreign key constraint")
+
+        req = VerifyClearOTPRequest(mobile="9876543210", otp="123456")
+        with self.assertRaises(HTTPException) as ctx:
+            await verify_and_delete_user(req, self.mock_db, self.superadmin_user)
+
+        self.assertEqual(ctx.exception.status_code, 400)
+        self.mock_db.rollback.assert_awaited_once()
+
+    async def test_purge_and_delete_user_deletion_order_and_proofs(self):
+        from backend.services.user import UserService
+
+        service = UserService()
+        mock_user = MagicMock()
+        mock_user.id = 55
+
+        executed_sql = []
+
+        async def fake_execute(stmt):
+            executed_sql.append(str(stmt))
+            res = MagicMock()
+            if len(executed_sql) == 1:  # app_ids
+                res.fetchall.return_value = [(101,)]
+            elif len(executed_sql) == 2:  # schedule_ids
+                res.fetchall.return_value = [(201,)]
+            elif len(executed_sql) == 3:  # entry_ids
+                res.fetchall.return_value = [(301,)]
+            elif len(executed_sql) == 19:  # complaint_ids
+                res.fetchall.return_value = []
+            else:
+                res.fetchall.return_value = []
+            return res
+
+        mock_session = AsyncMock()
+        mock_session.execute.side_effect = fake_execute
+
+        with patch.object(service.user_dao, "get_by_mobile", AsyncMock(return_value=mock_user)):
+            result = await service.purge_and_delete_user(mock_session, "9876543210")
+
+        self.assertTrue(result)
+        mock_session.delete.assert_awaited_once_with(mock_user)
+        mock_session.commit.assert_awaited_once()
+
+        joined = "\n".join(executed_sql)
+        self.assertIn("phase_utilization_proofs", joined)
+        self.assertIn("notifications", joined)
+        self.assertIn("active_user_otps", joined)
+
+        # Ensure vehicle_entries are cleared/deleted BEFORE vehicle_schedules are deleted
+        entry_del_idx = next(i for i, s in enumerate(executed_sql) if s.startswith("DELETE FROM vehicle_entries"))
+        sched_del_idx = next(i for i, s in enumerate(executed_sql) if s.startswith("DELETE FROM vehicle_schedules"))
+        self.assertLess(entry_del_idx, sched_del_idx)
+
 
 if __name__ == "__main__":
     unittest.main()

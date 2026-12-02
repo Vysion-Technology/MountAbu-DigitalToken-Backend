@@ -67,6 +67,7 @@ class ApplicationCreate(BaseModel):
     property_usage: PropertyUsageType = Field(..., description="Property Usage Type")
     existing_structure: Optional[StructureType] = Field(None, description="Existing Structure Type")
     construction_floor: Optional[StructureType] = Field(None, description="Construction Floor Level")
+    construction_floor_other: Optional[str] = Field(None, description="Custom proposed construction description when construction_floor is OTHER")
     jurisdiction_zone: JurisdictionZone = Field(JurisdictionZone.ULB, description="Jurisdiction Zone (ULB / UIT)")
     ward_id: int = Field(..., description="Ward/Zone ID")
     organization_name: Optional[str] = Field(None, description="Organization Name")
@@ -94,7 +95,20 @@ class ApplicationCreate(BaseModel):
 
         # If either is None, allow (since by default it can be null)
         if self.existing_structure is None or self.construction_floor is None:
+            if self.construction_floor != StructureType.OTHER:
+                self.construction_floor_other = None
             return self
+
+        # Custom OTHER construction type (allowed for both NEW and RENOVATION, including when existing is G+3)
+        if self.construction_floor == StructureType.OTHER:
+            if not self.construction_floor_other or len(self.construction_floor_other.strip()) < 2:
+                raise ValueError(
+                    "Please specify the proposed construction details when 'Other' is selected"
+                )
+            self.construction_floor_other = self.construction_floor_other.strip()
+            return self
+
+        self.construction_floor_other = None
 
         # Application type NEW
         if self.type == ApplicationType.NEW:

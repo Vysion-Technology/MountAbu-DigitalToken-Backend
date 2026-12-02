@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from backend.middlewares.auth import get_current_user
 from backend.schemas.base.auth import UserDetails
-from backend.meta import UserRole, ApplicationType
+from backend.meta import UserRole, ApplicationType, JurisdictionZone
 from backend.schemas.response.dashboard import (
     CitizenDashboardResponse,
     ReportsAnalyticsResponse,
@@ -62,6 +62,7 @@ async def get_authority_dashboard(
     department_id: Optional[int] = Query(None, description="Filter by department"),
     ward_id: Optional[int] = Query(None, description="Filter by ward"),
     application_type: Optional[ApplicationType] = Query(None, description="Filter by application type: NEW, RENOVATION"),
+    jurisdiction_zone: Optional[JurisdictionZone] = Query(None, description="Filter by jurisdiction zone: ULB, UIT"),
     current_user: UserDetails = Depends(get_current_user),
     service: AuthorityDashboardService = Depends(get_authority_dashboard_service),
 ):
@@ -96,6 +97,7 @@ async def get_authority_dashboard(
         ward_id=ward_id,
         department_id=department_id,
         application_type=application_type,
+        jurisdiction_zone=jurisdiction_zone,
     )
 
 

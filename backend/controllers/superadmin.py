@@ -344,7 +344,18 @@ async def verify_and_delete_user(
         raise HTTPException(status_code=400, detail="OTP Expired")
 
     # 2. Perform purge and deletion
-    success = await user_service.purge_and_delete_user(db, request.mobile)
+    try:
+        success = await user_service.purge_and_delete_user(db, request.mobile)
+    except Exception as e:
+        await db.rollback()
+        error_msg = str(e)
+        if "foreign key" in error_msg.lower() or "violates" in error_msg.lower():
+            raise HTTPException(
+                status_code=400,
+                detail="Cannot delete user: Associated system records (e.g. approvals or official actions on other applications) exist. Deactivate the user instead.",
+            )
+        raise
+
     if not success:
         raise HTTPException(status_code=404, detail="User account not found")
 
