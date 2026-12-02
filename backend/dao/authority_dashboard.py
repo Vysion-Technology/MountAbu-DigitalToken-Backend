@@ -27,6 +27,7 @@ from backend.meta import (
     ApplicationStatus,
     ApplicationType,
     ComplaintStatus,
+    JurisdictionZone,
 )
 
 
@@ -45,6 +46,7 @@ class AuthorityDashboardDAO(BaseDAO):
         ward_id: Optional[int] = None,
         department_id: Optional[int] = None,
         application_type: Optional[ApplicationType] = None,
+        jurisdiction_zone: Optional[JurisdictionZone] = None,
     ) -> list[dict]:
         """KPI cards with period-over-period % change."""
 
@@ -55,6 +57,8 @@ class AuthorityDashboardDAO(BaseDAO):
                 stmt = stmt.where(Application.department_id == department_id)
             if application_type:
                 stmt = stmt.where(Application.type == application_type)
+            if jurisdiction_zone:
+                stmt = stmt.where(Application.jurisdiction_zone == jurisdiction_zone)
             if dt_col is not None:
                 if start is not None and end is not None:
                     stmt = stmt.where(and_(dt_col >= start, dt_col < end))
@@ -217,6 +221,7 @@ class AuthorityDashboardDAO(BaseDAO):
         ward_id: Optional[int] = None,
         department_id: Optional[int] = None,
         application_type: Optional[ApplicationType] = None,
+        jurisdiction_zone: Optional[JurisdictionZone] = None,
     ) -> list[dict]:
         stmt = select(
             Application.status, func.count(Application.id).label("count")
@@ -231,6 +236,8 @@ class AuthorityDashboardDAO(BaseDAO):
             stmt = stmt.where(Application.department_id == department_id)
         if application_type:
             stmt = stmt.where(Application.type == application_type)
+        if jurisdiction_zone:
+            stmt = stmt.where(Application.jurisdiction_zone == jurisdiction_zone)
         rows = (await self.session.execute(stmt)).all()
         return [{"status": r[0].value, "count": r[1]} for r in rows]
 
@@ -267,7 +274,11 @@ class AuthorityDashboardDAO(BaseDAO):
         ]
 
     async def ward_activity(
-        self, since: Optional[datetime] = None, department_id: Optional[int] = None, application_type: Optional[ApplicationType] = None
+        self,
+        since: Optional[datetime] = None,
+        department_id: Optional[int] = None,
+        application_type: Optional[ApplicationType] = None,
+        jurisdiction_zone: Optional[JurisdictionZone] = None,
     ) -> list[dict]:
         """Per-ward counts: applications, approved, tokens, complaints."""
         app_sq = select(
@@ -303,6 +314,8 @@ class AuthorityDashboardDAO(BaseDAO):
             app_sq = app_sq.where(Application.department_id == department_id)
         if application_type:
             app_sq = app_sq.where(Application.type == application_type)
+        if jurisdiction_zone:
+            app_sq = app_sq.where(Application.jurisdiction_zone == jurisdiction_zone)
         app_sq = app_sq.subquery()
 
         comp_sq = select(
