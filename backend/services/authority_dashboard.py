@@ -10,7 +10,7 @@ from backend.dao.authority_dashboard import (
     AuthorityDashboardDAO,
     get_authority_dashboard_dao,
 )
-from backend.meta import UserRole, ApplicationType
+from backend.meta import UserRole, ApplicationType, JurisdictionZone
 from backend.schemas.response.authority_dashboard import (
     AuthorityDashboardResponse,
     AuthorityPendencyItem,
@@ -44,6 +44,7 @@ class AuthorityDashboardService(BaseService):
         ward_id: Optional[int] = None,
         department_id: Optional[int] = None,
         application_type: Optional[ApplicationType] = None,
+        jurisdiction_zone: Optional[JurisdictionZone] = None,
     ) -> AuthorityDashboardResponse:
         now = datetime.now()
         since = now - timedelta(days=days)
@@ -52,7 +53,7 @@ class AuthorityDashboardService(BaseService):
 
         # Dispatch to role-specific builder
         if role == UserRole.SUPERADMIN:
-            resp = await self._superadmin(since, prev_start, prev_end, ward_id, department_id, application_type=application_type)
+            resp = await self._superadmin(since, prev_start, prev_end, ward_id, department_id, application_type=application_type, jurisdiction_zone=jurisdiction_zone)
         elif role == UserRole.JEN:
             resp = await self._jen(user_id, since, days, ward_id)
         elif role == UserRole.NAKA_INCHARGE:
@@ -64,10 +65,10 @@ class AuthorityDashboardService(BaseService):
                 since, ward_id, assigned_to_id=user_id, role=role
             )
         elif role == UserRole.NODAL_OFFICER:
-            resp = await self._superadmin(since, prev_start, prev_end, ward_id, department_id, role=role, application_type=application_type)
+            resp = await self._superadmin(since, prev_start, prev_end, ward_id, department_id, role=role, application_type=application_type, jurisdiction_zone=jurisdiction_zone)
         else:
             # DEPT_LAND / DEPT_LEGAL / DEPT_ATP / COLLECTOR → same as superadmin (read-only overview)
-            resp = await self._superadmin(since, prev_start, prev_end, ward_id, department_id, role=role, application_type=application_type)
+            resp = await self._superadmin(since, prev_start, prev_end, ward_id, department_id, role=role, application_type=application_type, jurisdiction_zone=jurisdiction_zone)
 
         if role in (UserRole.SUPERADMIN, UserRole.COLLECTOR, UserRole.NODAL_OFFICER, UserRole.COMMISSIONER):
             target_roles = [
@@ -82,7 +83,10 @@ class AuthorityDashboardService(BaseService):
                 target_roles = [r for r in target_roles if r != UserRole.NODAL_OFFICER]
             app_dao = ApplicationDAO(self.dao.session)
             pendency_raw = await app_dao.get_batch_authority_pending_stats(
-                target_roles, ward_id=ward_id, application_type=application_type
+                target_roles,
+                ward_id=ward_id,
+                application_type=application_type,
+                jurisdiction_zone=jurisdiction_zone,
             )
             resp.authority_pendency = [AuthorityPendencyItem(**p) for p in pendency_raw]
 
@@ -99,11 +103,12 @@ class AuthorityDashboardService(BaseService):
         department_id: Optional[int],
         role: UserRole = UserRole.SUPERADMIN,
         application_type: Optional[ApplicationType] = None,
+        jurisdiction_zone: Optional[JurisdictionZone] = None,
     ) -> AuthorityDashboardResponse:
-        kpis_raw = await self.dao.superadmin_kpis(since, prev_start, prev_end, ward_id, department_id, application_type=application_type)
-        status_raw = await self.dao.application_status_breakdown(since, ward_id, department_id, application_type=application_type)
+        kpis_raw = await self.dao.superadmin_kpis(since, prev_start, prev_end, ward_id, department_id, application_type=application_type, jurisdiction_zone=jurisdiction_zone)
+        status_raw = await self.dao.application_status_breakdown(since, ward_id, department_id, application_type=application_type, jurisdiction_zone=jurisdiction_zone)
         category_raw = await self.dao.complaints_by_category(since, ward_id, department_id)
-        ward_raw = await self.dao.ward_activity(since, department_id, application_type=application_type)
+        ward_raw = await self.dao.ward_activity(since, department_id, application_type=application_type, jurisdiction_zone=jurisdiction_zone)
 
         return AuthorityDashboardResponse(
             role=role.value,

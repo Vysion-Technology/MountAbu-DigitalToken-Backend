@@ -200,7 +200,7 @@ class UserService:
         }
 
     async def purge_and_delete_user(self, session: AsyncSession, mobile: str) -> bool:
-        from sqlalchemy import select, delete, or_
+        from sqlalchemy import select, delete, update, or_
         from backend.dbmodels.application import (
             Application,
             ApplicationMaterial,
@@ -216,12 +216,15 @@ class UserService:
             InspectionReport,
             ApplicationActionLog,
             ApplicationObjection,
+            PhaseUtilizationProof,
         )
         from backend.dbmodels.complaint import (
             Complaint,
             ComplaintMedia,
             ComplaintComment,
         )
+        from backend.dbmodels.notification import Notification
+        from backend.dbmodels.user import ActiveUserOTP
 
         user = await self.user_dao.get_by_mobile(session, mobile)
         if not user:
@@ -229,31 +232,25 @@ class UserService:
 
         user_id = user.id
 
-        # 0. Delete vehicle schedules
-        await session.execute(
-            delete(VehicleSchedule).where(VehicleSchedule.user_id == user_id)
-        )
-
         # 1. Fetch user application ids
         app_stmt = select(Application.id).where(Application.user_id == user_id)
         app_res = await session.execute(app_stmt)
         app_ids = [row[0] for row in app_res.fetchall()]
 
-        if app_ids:
-            phase_stmt = select(ApprovedApplicationPhase.id).where(
-                ApprovedApplicationPhase.application_id.in_(app_ids)
-            )
-            phase_res = await session.execute(phase_stmt)
-            phase_ids = [row[0] for row in phase_res.fetchall()]
+        # 2. Fetch schedule ids belonging to the user or their applications
+        schedule_filter = (
+            or_(VehicleSchedule.user_id == user_id, VehicleSchedule.application_id.in_(app_ids))
+            if app_ids
+            else (VehicleSchedule.user_id == user_id)
+        )
+        sched_stmt = select(VehicleSchedule.id).where(schedule_filter)
+        sched_res = await session.execute(sched_stmt)
+        schedule_ids = [row[0] for row in sched_res.fetchall()]
 
+        if app_ids:
             entry_stmt = select(VehicleEntry.id).where(VehicleEntry.application_id.in_(app_ids))
             entry_res = await session.execute(entry_stmt)
             entry_ids = [row[0] for row in entry_res.fetchall()]
-
-            if phase_ids:
-                await session.execute(
-                    delete(VehicleSchedule).where(VehicleSchedule.application_id.in_(app_ids))
-                )
 
             if entry_ids:
                 await session.execute(
@@ -266,6 +263,37 @@ class UserService:
                     delete(VehicleEntry).where(VehicleEntry.id.in_(entry_ids))
                 )
 
+        # Detach any remaining VehicleEntry rows referencing user's schedules before deleting schedules
+        if schedule_ids:
+            await session.execute(
+                update(VehicleEntry)
+                .where(VehicleEntry.schedule_id.in_(schedule_ids))
+                .values(schedule_id=None)
+            )
+            await session.execute(
+                delete(VehicleSchedule).where(VehicleSchedule.id.in_(schedule_ids))
+            )
+
+        # Delete utilization proofs submitted by user or linked to user's applications
+        proof_filter = (
+            or_(
+                PhaseUtilizationProof.submitted_by_id == user_id,
+                PhaseUtilizationProof.application_id.in_(app_ids),
+            )
+            if app_ids
+            else (PhaseUtilizationProof.submitted_by_id == user_id)
+        )
+        await session.execute(delete(PhaseUtilizationProof).where(proof_filter))
+
+        # Delete notifications for user or user's applications
+        notif_filter = (
+            or_(Notification.user_id == user_id, Notification.application_id.in_(app_ids))
+            if app_ids
+            else (Notification.user_id == user_id)
+        )
+        await session.execute(delete(Notification).where(notif_filter))
+
+        if app_ids:
             await session.execute(
                 delete(ApplicationPhaseMaterial).where(ApplicationPhaseMaterial.application_id.in_(app_ids))
             )
@@ -297,7 +325,7 @@ class UserService:
                 delete(Application).where(Application.id.in_(app_ids))
             )
 
-        # 2. Fetch and delete user complaints
+        # 3. Fetch and delete user complaints
         complaint_stmt = select(Complaint.id).where(
             or_(Complaint.user_id == user_id, Complaint.applicant_mobile == mobile)
         )
@@ -315,10 +343,23 @@ class UserService:
                 delete(Complaint).where(Complaint.id.in_(complaint_ids))
             )
 
-        # 3. Delete OTP records
-        await self.user_dao.delete_otp_records(session, mobile)
+        # Detach nullable references on any remaining complaints
+        await session.execute(
+            update(Complaint).where(Complaint.assigned_to_id == user_id).values(assigned_to_id=None)
+        )
+        await session.execute(
+            update(ComplaintMedia).where(ComplaintMedia.uploaded_by == user_id).values(uploaded_by=None)
+        )
+        await session.execute(
+            update(ComplaintComment).where(ComplaintComment.comment_by == user_id).values(comment_by=None)
+        )
 
-        # 4. Hard delete user
+        # 4. Delete OTP records in the same transaction
+        await session.execute(
+            delete(ActiveUserOTP).where(ActiveUserOTP.mobile == mobile)
+        )
+
+        # 5. Hard delete user
         await session.delete(user)
         await session.commit()
         return True

@@ -155,3 +155,34 @@ class TestApplicationValidators(unittest.TestCase):
         app = ApplicationCreate(**data)
         self.assertEqual(app.material_requirements, [])
 
+    def test_other_construction_floor_for_new_and_renovation_including_g3(self):
+        # NEW with existing G+3 and OTHER passes when construction_floor_other is provided
+        data = self.base_data.copy()
+        data["type"] = ApplicationType.NEW
+        data["existing_structure"] = StructureType.G_3
+        data["construction_floor"] = StructureType.OTHER
+        data["construction_floor_other"] = "  Garden Landscaping  "
+        app = ApplicationCreate(**data)
+        self.assertEqual(app.construction_floor, StructureType.OTHER)
+        self.assertEqual(app.construction_floor_other, "Garden Landscaping")
+
+        # RENOVATION with OTHER passes
+        data["type"] = ApplicationType.RENOVATION
+        data["existing_structure"] = StructureType.NONE
+        data["construction_floor"] = StructureType.OTHER
+        data["construction_floor_other"] = "Road Repair"
+        app = ApplicationCreate(**data)
+        self.assertEqual(app.construction_floor_other, "Road Repair")
+
+        # OTHER without construction_floor_other fails
+        data["construction_floor_other"] = "   "
+        with self.assertRaises(ValidationError):
+            ApplicationCreate(**data)
+
+        # Standard floor resets construction_floor_other
+        data["existing_structure"] = StructureType.G
+        data["construction_floor"] = StructureType.G
+        data["construction_floor_other"] = "Should be cleared"
+        app = ApplicationCreate(**data)
+        self.assertIsNone(app.construction_floor_other)
+

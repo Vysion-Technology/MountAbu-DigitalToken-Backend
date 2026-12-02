@@ -725,6 +725,7 @@ class ApplicationDAO(BaseDAO):
         target_roles: list[UserRole],
         ward_id: Optional[int] = None,
         application_type: Optional[ApplicationType] = None,
+        jurisdiction_zone: Optional[JurisdictionZone] = None,
     ) -> list[dict]:
         """Compute pending, objected, and over 15 days application counts for multiple authority roles in a single pass."""
         query = select(Application).options(*_APPLICATION_LOAD_OPTIONS).where(
@@ -738,6 +739,8 @@ class ApplicationDAO(BaseDAO):
             query = query.where(Application.ward_id == ward_id)
         if application_type:
             query = query.where(Application.type == application_type)
+        if jurisdiction_zone:
+            query = query.where(Application.jurisdiction_zone == jurisdiction_zone)
 
         all_applications = list((await self.session.scalars(query)).unique().all())
         now = datetime.now()
