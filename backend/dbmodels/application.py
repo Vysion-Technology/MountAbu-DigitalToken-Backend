@@ -71,6 +71,9 @@ class Application(Base):
     construction_floor: Mapped[Optional[StructureType]] = mapped_column(
         Enum(StructureType), nullable=True
     )
+    construction_floor_other: Mapped[Optional[str]] = mapped_column(
+        String, nullable=True
+    )
     jurisdiction_zone: Mapped[JurisdictionZone] = mapped_column(
         Enum(JurisdictionZone), default=JurisdictionZone.ULB, nullable=False
     )

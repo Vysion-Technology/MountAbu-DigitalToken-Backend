@@ -224,6 +224,7 @@ class StructureType(str, PyEnum):
     G_1 = "G+1"
     G_2 = "G+2"
     G_3 = "G+3"
+    OTHER = "OTHER"
 
 
 class JurisdictionZone(str, PyEnum):
