@@ -8,7 +8,7 @@ from backend.services.base import BaseService
 
 class NotificationService(BaseService):
     def __init__(self, session: AsyncSession):
-        super().__init__(session)
+        self.session = session
         self.dao = NotificationDAO(session)
 
     async def get_user_notifications(
